@@ -9,6 +9,8 @@ export default function ProductCard({ product, compact = false }) {
   const navigate = useNavigate();
   const [added, setAdded] = useState(false);
 
+  const off = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+
   const onAdd = async () => {
     if (!user) return navigate("/profile");
     await addToCart(product);
@@ -17,19 +19,21 @@ export default function ProductCard({ product, compact = false }) {
   };
 
   return (
-    <article className={`card ${compact ? "card-compact" : ""}`}>
-      <div className="card-img" style={{ background: product.tint }}>
-        <span>{product.emoji}</span>
+    <article className={`pcard ${compact ? "pcard-rail" : ""}`}>
+      <div className="pcard-img">
+        {off > 0 && <span className="off">{off}%<br />OFF</span>}
+        <span className="pcard-emoji">{product.emoji}</span>
       </div>
-      <div className="card-body">
+      <div className="pcard-body">
         <h3>{product.name}</h3>
-        <p className="muted">{product.category}</p>
-        <div className="card-foot">
+        <p className="prices">
           <strong>${product.price}</strong>
-          <button className="btn btn-sm" onClick={onAdd}>
-            {added ? "Added" : user ? "Add to cart" : "Sign in to buy"}
-          </button>
-        </div>
+          {product.oldPrice && <s>${product.oldPrice}</s>}
+        </p>
+        {off > 0 && <p className="save">Save - ${product.oldPrice - product.price}</p>}
+        <button className="btn btn-sm" onClick={onAdd}>
+          {added ? "Added" : user ? "Add to cart" : "Sign in to buy"}
+        </button>
       </div>
     </article>
   );

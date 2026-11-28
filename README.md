@@ -32,3 +32,7 @@ users/{uid}/orders/{id}       items[], total, shipping, createdAt
 ```
 
 Deploy rules with `firebase deploy --only firestore:rules` (uses `firestore.rules`).
+
+## Refreshing sample data
+The home page shows discount badges when a product has an `oldPrice`. If you seeded products earlier, delete the
+documents in the `products` collection (Firebase Console → Firestore) and click **Load sample products** again.
