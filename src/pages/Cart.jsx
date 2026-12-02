@@ -1,100 +1,227 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
+import { useProducts } from "../context/ProductsContext";
+import { ProductImage, QtyStepper } from "../components/ProductCard.jsx";
+import AddressForm, { EMPTY_ADDRESS, addressError, formatAddress, toAddress } from "../components/AddressForm.jsx";
+import { money, discount, deliveryWindow, shippingFor } from "../lib/format";
+
+function Line({ line }) {
+  const { remove, saveForLater } = useCart();
+  const p = line.product;
+  const off = discount(p);
+  return (
+    <li className="cline">
+      <Link to={`/product/${p.id}`} className="thumb"><ProductImage product={p} /></Link>
+      <div className="grow">
+        <Link to={`/product/${p.id}`} className="cline-name">{p.name}</Link>
+        <span className="muted">{p.category}</span>
+        <p className="prices">
+          <strong>{money(p.price)}</strong>
+          {off > 0 && <s>{money(p.oldPrice)}</s>}
+          {off > 0 && <span className="pct">{off}% off</span>}
+        </p>
+        <div className="cline-actions">
+          <QtyStepper id={p.id} qty={line.qty} />
+          <button className="link" onClick={() => saveForLater(p.id)}>Save for later</button>
+          <button className="link link-muted" onClick={() => remove(p.id)}>Remove</button>
+        </div>
+      </div>
+      <div className="cline-side">
+        <strong>{money(p.price * line.qty)}</strong>
+        <small className="muted">Delivery {deliveryWindow()}</small>
+      </div>
+    </li>
+  );
+}
 
 export default function Cart() {
   const { user, loading } = useAuth();
-  const { items, total, setQty, removeItem, checkout } = useCart();
+  const { settings } = useProducts();
+  const { lines, later, unavailable, count, subtotal, mrp, remove, saveForLater, clearIds } = useCart();
+  const [address, setAddress] = useState(EMPTY_ADDRESS);
+  const [savedAddress, setSavedAddress] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [placing, setPlacing] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(null);
   const [error, setError] = useState("");
-  const [address, setAddress] = useState("");
 
   useEffect(() => {
     if (!user) return;
-    getDoc(doc(db, "users", user.uid)).then((s) => setAddress(s.data()?.address || ""));
+    getDoc(doc(db, "users", user.uid)).then((s) => {
+      const d = s.data() || {};
+      const a = toAddress(d.address, d.name || user.displayName || "", d.phone || "");
+      setAddress(a);
+      const complete = !addressError(a);
+      setSavedAddress(complete ? a : null);
+      setEditing(!complete);
+    });
   }, [user]);
 
   if (loading) return null;
 
-  if (!user)
-    return (
-      <div className="empty">
-        <p>Sign in to see your cart.</p>
-        <Link className="btn" to="/profile">Sign in</Link>
-      </div>
-    );
-
   if (done)
     return (
-      <div className="empty">
-        <p><strong>Order placed.</strong> You can find it under Profile.</p>
-        <Link className="btn" to="/">Keep shopping</Link>
+      <div className="panel empty">
+        <span className="empty-icon">🎉</span>
+        <h1 className="title">Order placed</h1>
+        <p>Order <b>#{done.orderId.slice(-8).toUpperCase()}</b> · {money(done.total)} · Cash on delivery</p>
+        <p className="muted">We'll confirm it shortly. Expected delivery {deliveryWindow()}.</p>
+        <div className="actions">
+          <Link className="btn" to="/profile#orders">Track order</Link>
+          <Link className="btn btn-ghost" to="/">Keep shopping</Link>
+        </div>
       </div>
     );
 
-  if (items.length === 0)
-    return (
-      <div className="empty">
-        <p>Your cart is empty.</p>
-        <Link className="btn" to="/">Browse items</Link>
-      </div>
-    );
+  const shipping = shippingFor(subtotal, settings);
+  const total = subtotal + shipping;
+  const saved = Math.max(0, mrp - subtotal);
+  const toFree = settings.freeShippingOver - subtotal;
 
   const place = async () => {
-    if (!address.trim()) return setError("Add a shipping address to place your order.");
+    const err = addressError(address);
+    if (err) {
+      setEditing(true);
+      return setError(err);
+    }
     setPlacing(true);
     setError("");
     try {
-      await checkout(address.trim());
-      setDone(true);
+      const { placeOrder } = await import("../lib/api.js");
+      const res = await placeOrder({ items: lines.map((l) => ({ id: l.id, qty: l.qty })), address });
+      if (remember) setDoc(doc(db, "users", user.uid), { address, name: address.name, phone: address.phone }, { merge: true });
+      clearIds(lines.map((l) => l.id));
+      setDone(res);
+      window.scrollTo(0, 0);
     } catch (e) {
-      setError("Couldn't place the order. Check your connection and try again.");
+      setError(
+        e.code === "functions/failed-precondition"
+          ? "Some items just sold out. They've been marked below — remove them and try again."
+          : e.message || "Couldn't place the order. Check your connection and try again."
+      );
     }
     setPlacing(false);
   };
 
-  return (
-    <>
-      <h1 className="title">Cart</h1>
-      <div className="cart">
-        <ul className="lines">
-          {items.map((i) => (
-            <li key={i.id}>
-              <div className="thumb" style={{ background: i.tint }}>{i.emoji}</div>
-              <div className="grow">
-                <h3>{i.name}</h3>
-                <p className="muted">${i.price} each</p>
-              </div>
-              <div className="qty">
-                <button aria-label="Decrease" onClick={() => setQty(i.id, i.qty - 1)}>−</button>
-                <span>{i.qty}</span>
-                <button aria-label="Increase" onClick={() => setQty(i.id, i.qty + 1)}>+</button>
-              </div>
-              <strong className="line-total">${(i.price * i.qty).toFixed(2)}</strong>
-              <button className="link" onClick={() => removeItem(i.id)}>Remove</button>
-            </li>
-          ))}
-        </ul>
-
-        <aside className="summary">
-          <h2>Summary</h2>
-          <div className="row"><span>Subtotal</span><span>${total.toFixed(2)}</span></div>
-          <div className="row"><span>Shipping</span><span>Free</span></div>
-          <div className="row total"><span>Total</span><span>${total.toFixed(2)}</span></div>
-          <label>
-            Shipping address
-            <textarea rows="3" value={address} onChange={(e) => setAddress(e.target.value)} />
-          </label>
-          {error && <p className="notice error">{error}</p>}
-          <button className="btn btn-block" onClick={place} disabled={placing}>
-            {placing ? "Placing order…" : "Place order"}
-          </button>
-        </aside>
+  if (lines.length === 0 && later.length === 0 && unavailable.length === 0)
+    return (
+      <div className="panel empty">
+        <span className="empty-icon">🛒</span>
+        <p>Your cart is empty.</p>
+        <Link className="btn" to="/">Browse products</Link>
       </div>
-    </>
+    );
+
+  return (
+    <div className="cart">
+      <div className="cart-main">
+        {lines.length > 0 ? (
+          <section className="panel cart-items">
+            <div className="cart-items-head">
+              <h2>My cart ({count})</h2>
+              {toFree > 0 ? (
+                <span className="ship-hint">Add <b>{money(toFree)}</b> more for free delivery</span>
+              ) : (
+                <span className="ship-hint ok">✓ Free delivery unlocked</span>
+              )}
+            </div>
+            <div className="ship-meter"><i style={{ width: `${Math.min(100, (subtotal / settings.freeShippingOver) * 100)}%` }} /></div>
+            <ul className="lines">{lines.map((l) => <Line key={l.id} line={l} />)}</ul>
+          </section>
+        ) : (
+          <div className="panel empty" style={{ padding: 32 }}>
+            <p className="muted">No items in your cart. Move something from Saved for later or keep browsing.</p>
+          </div>
+        )}
+
+        {unavailable.length > 0 && (
+          <section className="panel">
+            <h2 className="h-sm">No longer available ({unavailable.length})</h2>
+            <ul className="lines">
+              {unavailable.map((l) => (
+                <li key={l.id} className="cline cline-off">
+                  <span className="thumb">📦</span>
+                  <div className="grow"><span className="muted">This item was removed from the store.</span></div>
+                  <button className="link" onClick={() => remove(l.id)}>Remove</button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {later.length > 0 && (
+          <section className="panel">
+            <h2 className="h-sm">Saved for later ({later.length})</h2>
+            <ul className="lines">
+              {later.map((l) => (
+                <li key={l.id} className="cline">
+                  <Link to={`/product/${l.id}`} className="thumb"><ProductImage product={l.product} /></Link>
+                  <div className="grow">
+                    <Link to={`/product/${l.id}`} className="cline-name">{l.product.name}</Link>
+                    <p className="prices"><strong>{money(l.product.price)}</strong></p>
+                    <div className="cline-actions">
+                      <button className="btn btn-sm btn-quiet" onClick={() => saveForLater(l.id, false)}>Move to cart</button>
+                      <button className="link link-muted" onClick={() => remove(l.id)}>Remove</button>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      {lines.length > 0 && (
+        <aside className="cart-side">
+          <section className="panel">
+            <div className="row" style={{ alignItems: "center", marginBottom: 12 }}>
+              <h2 className="h-sm" style={{ margin: 0 }}>Deliver to</h2>
+              {user && savedAddress && !editing && <button className="link" onClick={() => setEditing(true)}>Change</button>}
+            </div>
+            {!user ? (
+              <div className="signin-cta">
+                <p className="muted">Sign in to add your address and check out. Your cart is kept.</p>
+                <Link className="btn btn-block" to="/profile?next=/cart">Sign in to check out</Link>
+              </div>
+            ) : editing || !savedAddress ? (
+              <>
+                <AddressForm value={address} onChange={setAddress} />
+                <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Save this address to my account</label>
+                {savedAddress && (
+                  <button className="link" onClick={() => { setAddress(savedAddress); setEditing(false); setError(""); }}>Use saved address</button>
+                )}
+              </>
+            ) : (
+              <div className="addr-card">
+                <b>{address.name}</b> · {address.phone}
+                <p className="muted">{formatAddress(address)}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="panel summary">
+            <h2>Price details</h2>
+            <div className="row"><span>Price ({count} item{count === 1 ? "" : "s"})</span><span>{money(mrp)}</span></div>
+            {saved > 0 && <div className="row"><span>Discount</span><span className="disc">− {money(saved)}</span></div>}
+            <div className="row"><span>Delivery</span>{shipping ? <span>{money(shipping)}</span> : <span className="disc">Free</span>}</div>
+            <div className="row"><span>Payment</span><span>Cash on delivery</span></div>
+            <div className="row total"><span>Total amount</span><span>{money(total)}</span></div>
+            {saved > 0 && <p className="saving">You'll save {money(saved)} on this order</p>}
+            {error && <p className="notice error" role="alert">{error}</p>}
+            {user && (
+              <button className="btn btn-block btn-lg" onClick={place} disabled={placing}>
+                {placing ? "Placing order…" : `Place order · ${money(total)}`}
+              </button>
+            )}
+            <p className="trust">🔒 Prices are checked again when you place the order · 7-day returns</p>
+          </section>
+        </aside>
+      )}
+    </div>
   );
 }

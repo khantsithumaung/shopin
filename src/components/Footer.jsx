@@ -1,41 +1,44 @@
 import { Link } from "react-router-dom";
 
-const popular = ["Shoes", "Bags", "Tech", "Home", "Clothing", "Accessories"];
-const service = ["About us", "Terms & conditions", "FAQ", "Privacy policy", "Returns & refunds"];
+const columns = [
+  { title: "Shop", links: ["Shoes", "Bags", "Tech", "Home", "Clothing", "Accessories"], to: (c) => `/?cat=${c}` },
+  { title: "Help", links: ["Payments", "Shipping", "Cancellation & returns", "FAQ"] },
+  { title: "Company", links: ["About us", "Careers", "Press"] },
+  { title: "Policy", links: ["Terms of use", "Privacy", "Security", "Return policy"] },
+];
 
 export default function Footer() {
   return (
     <footer className="footer">
       <div className="wrap footer-in">
-        <div>
-          <div className="logo logo-light">Shopin</div>
+        {columns.map((col) => (
+          <div key={col.title}>
+            <h4>{col.title}</h4>
+            <ul>
+              {col.links.map((l) => (
+                <li key={l}>{col.to ? <Link to={col.to(l)}>{l}</Link> : <span>{l}</span>}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <div className="footer-contact">
           <h4>Contact us</h4>
-          <p>WhatsApp<br />+1 202-918-2132</p>
-          <p>Call us<br />+1 202-918-2132</p>
-          <h4>Download app</h4>
+          <p>WhatsApp · +1 202-918-2132</p>
+          <p>Call us · +1 202-918-2132</p>
+          <h4 style={{ marginTop: 18 }}>Get the app</h4>
           <div className="stores">
             <span className="store">App Store</span>
             <span className="store">Google Play</span>
           </div>
         </div>
-        <div>
-          <h4>Most popular categories</h4>
-          <ul>
-            {popular.map((c) => (
-              <li key={c}><Link to={`/?cat=${c}`}>{c}</Link></li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h4>Customer services</h4>
-          <ul>
-            {service.map((s) => (
-              <li key={s}><span>{s}</span></li>
-            ))}
-          </ul>
+      </div>
+      <div className="footer-bottom">
+        <div className="wrap">
+          <span className="logo">Shopin<i /></span>
+          <span>Free delivery on every order · Easy returns</span>
+          <span>© 2026 Shopin</span>
         </div>
       </div>
-      <p className="copy">© 2026 Shopin. All rights reserved.</p>
     </footer>
   );
 }
