@@ -10,6 +10,7 @@ import { useToast } from "../context/ToastContext";
 import { formatAddress } from "../components/AddressForm.jsx";
 import { money, ORDER_STEPS, STATUS_LABEL, fromPrice } from "../lib/format";
 import ProductForm from "./admin/ProductForm.jsx";
+import BannerSettings from "./admin/BannerSettings.jsx";
 
 const TABS = ["Orders", "Add product", "Products", "Settings"];
 
@@ -208,7 +209,7 @@ function OrdersTab({ sources }) {
 }
 
 // ── Settings ────────────────────────────────────────────────
-function SettingsTab({ settings }) {
+function SettingsTab({ settings, categories }) {
   const toast = useToast();
   const [s, setS] = useState(settings);
   useEffect(() => {
@@ -221,12 +222,15 @@ function SettingsTab({ settings }) {
     toast("Settings saved");
   };
   return (
+    <>
+    <BannerSettings banners={settings.banners} categories={categories} />
     <form className="panel settings" onSubmit={save}>
       <label>Delivery fee (฿)<input type="number" min="0" step="1" value={s.shippingFee} onChange={set("shippingFee")} /></label>
       <label>Free delivery over (฿)<input type="number" min="0" step="1" value={s.freeShippingOver} onChange={set("freeShippingOver")} /></label>
       <button className="btn">Save</button>
       <p className="muted span-all">Checkout and the database rules both use these values, so a changed fee applies to the next order straight away.</p>
     </form>
+    </>
   );
 }
 
@@ -267,7 +271,7 @@ export default function Admin() {
         ) : (
           <ProductsTab all={all} sources={sources} onEdit={setEditing} />
         ))}
-      {tab === "Settings" && <SettingsTab settings={settings} />}
+      {tab === "Settings" && <SettingsTab settings={settings} categories={categories} />}
     </>
   );
 }

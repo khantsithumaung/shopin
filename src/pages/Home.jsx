@@ -5,15 +5,10 @@ import { db } from "../firebase";
 import { useAuth } from "../context/AuthContext";
 import { useProducts } from "../context/ProductsContext";
 import ProductCard, { DealCard } from "../components/ProductCard.jsx";
+import HeroBanner from "../components/HeroBanner.jsx";
 import { sampleProducts, categoryEmoji } from "../data/sampleProducts";
 import { discount, compact, money } from "../lib/format";
 import { getRecent } from "../lib/storage";
-
-const slides = [
-  { kicker: "Best deals on smart watches", title: "Smart wearables.", emoji: "⌚", cat: "Tech" },
-  { kicker: "Fresh drops this week", title: "Run faster.", emoji: "👟", cat: "Shoes" },
-  { kicker: "Sound that follows you", title: "Pure audio.", emoji: "🎧", cat: "Tech" },
-];
 
 const collections = [
   { cat: "Tech", tone: "a", emoji: "🎧", line: "Audio, wearables & desk gear" },
@@ -55,39 +50,6 @@ function useCountdown() {
 function Timer() {
   // isolated so the 1-second tick re-renders only this element, not the whole page
   return <span className="timer">⏱ <b>{useCountdown()}</b> left</span>;
-}
-
-function Hero({ onShop }) {
-  const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
-  useEffect(() => {
-    if (paused) return;
-    const t = setInterval(() => setI((n) => (n + 1) % slides.length), 5000);
-    return () => clearInterval(t);
-  }, [paused]);
-  const s = slides[i];
-  const go = (d) => setI((n) => (n + d + slides.length) % slides.length);
-
-  return (
-    <section className="hero-wrap" aria-roledescription="carousel" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)}>
-      <button className="arrow arrow-l" onClick={() => go(-1)} aria-label="Previous slide">‹</button>
-      <div className="hero">
-        <div className="hero-copy">
-          <p className="hero-kicker">{s.kicker}</p>
-          <h1>{s.title}</h1>
-          <p className="hero-off">Up to <b className="grad-text">80% off</b> this week</p>
-          <button className="btn" onClick={() => onShop(s.cat)}>Shop now</button>
-          <div className="dots">
-            {slides.map((_, n) => (
-              <button key={n} className={n === i ? "on" : ""} onClick={() => setI(n)} aria-label={`Slide ${n + 1}`} aria-current={n === i} />
-            ))}
-          </div>
-        </div>
-        <div className="hero-art" aria-hidden="true">{s.emoji}</div>
-      </div>
-      <button className="arrow arrow-r" onClick={() => go(1)} aria-label="Next slide">›</button>
-    </section>
-  );
 }
 
 function Stats({ products, settings }) {
@@ -243,7 +205,7 @@ export default function Home() {
 
       {!filtering && (
         <div className="hero-row">
-          <Hero onShop={setCategory} />
+          <HeroBanner slides={settings.banners} onShop={setCategory} />
           <Stats products={products} settings={settings} />
         </div>
       )}

@@ -43,6 +43,10 @@ export default function ProductForm({ product, source, categories, onDone }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const setVariant = (i, k, v) => setF({ ...f, variants: f.variants.map((x, n) => (n === i ? { ...x, [k]: v } : x)) });
   const imgs = useMemo(() => lines(f.images).slice(0, 8), [f.images]);
+  // links whose preview failed to load (usually a web page instead of a photo)
+  const [broken, setBroken] = useState(() => new Set());
+  const markBroken = (u) => setBroken((b) => new Set(b).add(u));
+  const brokenNow = imgs.filter((u) => broken.has(u));
 
   const save = async (e) => {
     e.preventDefault();
@@ -59,6 +63,7 @@ export default function ProductForm({ product, source, categories, onDone }) {
     if (variants.length && !variants.some((v) => v.active)) return setError("Turn on at least one option, or hide the product.");
     if (oldPrice !== null && !(oldPrice > price)) return setError("“Was” price must be higher than the price, or leave it empty.");
     if (new Set(variants.map((v) => v.id)).size !== variants.length) return setError("Two options have the same name.");
+    if (brokenNow.length) return setError("Fix or remove the photo links marked ✕. They aren't images.");
     for (const u of [...imgs, f.supplierUrl].filter(Boolean)) {
       if (!/^https:\/\//.test(u)) return setError("Image and supplier links must start with https://");
     }
@@ -143,7 +148,22 @@ export default function ProductForm({ product, source, categories, onDone }) {
           <textarea rows="3" value={f.images} onChange={set("images")} placeholder="https://…/photo1.jpg" />
         </label>
         {imgs.length > 0 && (
-          <div className="span2 img-row">{imgs.map((u) => <img key={u} src={u} alt="" loading="lazy" />)}</div>
+          <div className="span2 img-row">
+            {imgs.map((u) =>
+              broken.has(u) ? (
+                <span key={u} className="img-bad" title={u}>✕</span>
+              ) : (
+                <img key={u} src={u} alt="" onError={() => markBroken(u)} />
+              )
+            )}
+          </div>
+        )}
+        {brokenNow.length > 0 && (
+          <p className="span2 notice error img-hint">
+            {brokenNow.length === 1 ? "This link doesn't open as a photo" : `${brokenNow.length} links don't open as photos`}. Paste the
+            address of the image itself: on the product page, right-click the photo → <b>Copy image address</b>. It usually ends in
+            .jpg, .png or .webp, or looks like <code>down-th.img.susercontent.com/file/…</code> on Shopee.
+          </p>
         )}
         <label className="span2">Highlights (one per line)<textarea rows="3" value={f.highlights} onChange={set("highlights")} /></label>
         <label className="span2">Description<textarea rows="5" value={f.description} onChange={set("description")} /></label>
