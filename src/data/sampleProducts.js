@@ -1,5 +1,5 @@
 // Used by the admin-only "Load sample products" button. Prices in Thai baht.
-// Real products come from Admin → Import from Shopee.
+// Add your own products in Admin → Add product.
 const p = (name, category, price, oldPrice, emoji, rating, sold, trending, highlights) => ({
   name, category, price, oldPrice, emoji, rating, sold, trending, highlights, active: true, source: "sample",
 });

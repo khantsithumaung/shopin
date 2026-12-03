@@ -7,32 +7,36 @@ import { useCart } from "../context/CartContext";
 import { useProducts } from "../context/ProductsContext";
 import { ProductImage, QtyStepper } from "../components/ProductCard.jsx";
 import AddressForm, { EMPTY_ADDRESS, addressError, formatAddress, toAddress } from "../components/AddressForm.jsx";
-import { money, discount, deliveryWindow, shippingFor } from "../lib/format";
+import { money, discount, deliveryWindow, etaFor, shippingFor, MAX_ORDER_LINES } from "../lib/format";
+import { createOrder } from "../lib/orders";
+
+const productLink = (l) => `/product/${l.id}${l.variantId ? `?v=${encodeURIComponent(l.variantId)}` : ""}`;
+const lineImage = (l) => ({ image: l.image, emoji: l.product?.emoji, id: l.key });
 
 function Line({ line }) {
   const { remove, saveForLater } = useCart();
   const p = line.product;
-  const off = discount(p);
+  const off = line.variant ? 0 : discount(p);
   return (
     <li className="cline">
-      <Link to={`/product/${p.id}`} className="thumb"><ProductImage product={p} /></Link>
+      <Link to={productLink(line)} className="thumb"><ProductImage product={lineImage(line)} /></Link>
       <div className="grow">
-        <Link to={`/product/${p.id}`} className="cline-name">{p.name}</Link>
-        <span className="muted">{p.category}</span>
+        <Link to={productLink(line)} className="cline-name">{p.name}</Link>
+        <span className="muted">{line.variant ? <span className="cline-opt">{line.variant.name}</span> : p.category}</span>
         <p className="prices">
-          <strong>{money(p.price)}</strong>
+          <strong>{money(line.price)}</strong>
           {off > 0 && <s>{money(p.oldPrice)}</s>}
           {off > 0 && <span className="pct">{off}% off</span>}
         </p>
         <div className="cline-actions">
-          <QtyStepper id={p.id} qty={line.qty} />
-          <button className="link" onClick={() => saveForLater(p.id)}>Save for later</button>
-          <button className="link link-muted" onClick={() => remove(p.id)}>Remove</button>
+          <QtyStepper id={line.key} qty={line.qty} />
+          <button className="link" onClick={() => saveForLater(line.key)}>Save for later</button>
+          <button className="link link-muted" onClick={() => remove(line.key)}>Remove</button>
         </div>
       </div>
       <div className="cline-side">
-        <strong>{money(p.price * line.qty)}</strong>
-        <small className="muted">Delivery {deliveryWindow()}</small>
+        <strong>{money(line.price * line.qty)}</strong>
+        <small className="muted">Delivery {etaFor(p)}</small>
       </div>
     </li>
   );
@@ -92,16 +96,15 @@ export default function Cart() {
     setPlacing(true);
     setError("");
     try {
-      const { placeOrder } = await import("../lib/api.js");
-      const res = await placeOrder({ items: lines.map((l) => ({ id: l.id, qty: l.qty })), address });
+      const res = await createOrder({ user, lines, address, settings });
       if (remember) setDoc(doc(db, "users", user.uid), { address, name: address.name, phone: address.phone }, { merge: true });
-      clearIds(lines.map((l) => l.id));
+      clearIds(lines.map((l) => l.key));
       setDone(res);
       window.scrollTo(0, 0);
     } catch (e) {
       setError(
-        e.code === "functions/failed-precondition"
-          ? "Some items just sold out. They've been marked below — remove them and try again."
+        e.code === "permission-denied"
+          ? "A price or item in your cart just changed. Refresh the page to see the latest prices, then try again."
           : e.message || "Couldn't place the order. Check your connection and try again."
       );
     }
@@ -131,7 +134,7 @@ export default function Cart() {
               )}
             </div>
             <div className="ship-meter"><i style={{ width: `${Math.min(100, (subtotal / settings.freeShippingOver) * 100)}%` }} /></div>
-            <ul className="lines">{lines.map((l) => <Line key={l.id} line={l} />)}</ul>
+            <ul className="lines">{lines.map((l) => <Line key={l.key} line={l} />)}</ul>
           </section>
         ) : (
           <div className="panel empty" style={{ padding: 32 }}>
@@ -144,10 +147,10 @@ export default function Cart() {
             <h2 className="h-sm">No longer available ({unavailable.length})</h2>
             <ul className="lines">
               {unavailable.map((l) => (
-                <li key={l.id} className="cline cline-off">
+                <li key={l.key} className="cline cline-off">
                   <span className="thumb">📦</span>
                   <div className="grow"><span className="muted">This item was removed from the store.</span></div>
-                  <button className="link" onClick={() => remove(l.id)}>Remove</button>
+                  <button className="link" onClick={() => remove(l.key)}>Remove</button>
                 </li>
               ))}
             </ul>
@@ -159,14 +162,15 @@ export default function Cart() {
             <h2 className="h-sm">Saved for later ({later.length})</h2>
             <ul className="lines">
               {later.map((l) => (
-                <li key={l.id} className="cline">
-                  <Link to={`/product/${l.id}`} className="thumb"><ProductImage product={l.product} /></Link>
+                <li key={l.key} className="cline">
+                  <Link to={productLink(l)} className="thumb"><ProductImage product={lineImage(l)} /></Link>
                   <div className="grow">
-                    <Link to={`/product/${l.id}`} className="cline-name">{l.product.name}</Link>
-                    <p className="prices"><strong>{money(l.product.price)}</strong></p>
+                    <Link to={productLink(l)} className="cline-name">{l.product.name}</Link>
+                    {l.variant && <span className="muted cline-opt">{l.variant.name}</span>}
+                    <p className="prices"><strong>{money(l.price)}</strong></p>
                     <div className="cline-actions">
-                      <button className="btn btn-sm btn-quiet" onClick={() => saveForLater(l.id, false)}>Move to cart</button>
-                      <button className="link link-muted" onClick={() => remove(l.id)}>Remove</button>
+                      <button className="btn btn-sm btn-quiet" onClick={() => saveForLater(l.key, false)}>Move to cart</button>
+                      <button className="link link-muted" onClick={() => remove(l.key)}>Remove</button>
                     </div>
                   </div>
                 </li>
@@ -212,9 +216,12 @@ export default function Cart() {
             <div className="row"><span>Payment</span><span>Cash on delivery</span></div>
             <div className="row total"><span>Total amount</span><span>{money(total)}</span></div>
             {saved > 0 && <p className="saving">You'll save {money(saved)} on this order</p>}
+            {lines.length > MAX_ORDER_LINES && (
+              <p className="notice info">One order can have up to {MAX_ORDER_LINES} different items. Use “Save for later” on {lines.length - MAX_ORDER_LINES} to continue.</p>
+            )}
             {error && <p className="notice error" role="alert">{error}</p>}
             {user && (
-              <button className="btn btn-block btn-lg" onClick={place} disabled={placing}>
+              <button className="btn btn-block btn-lg" onClick={place} disabled={placing || lines.length > MAX_ORDER_LINES}>
                 {placing ? "Placing order…" : `Place order · ${money(total)}`}
               </button>
             )}

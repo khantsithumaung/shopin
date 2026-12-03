@@ -219,7 +219,7 @@ export default function Home() {
           <>
             <p>Your store has no products yet.</p>
             <div className="actions">
-              <Link className="btn" to="/admin">Import from Shopee</Link>
+              <Link className="btn" to="/admin">Add products</Link>
               <button className="btn btn-ghost" onClick={seed}>Load sample products</button>
             </div>
             {seedError && <p className="notice error">{seedError}</p>}

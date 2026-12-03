@@ -1,8 +1,8 @@
 import { memo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
-import { money, discount, compact, thumb } from "../lib/format";
+import { money, discount, compact, thumb, fromPrice } from "../lib/format";
 
 // Lazy image with emoji fallback; falls back to the full-size URL if the thumbnail fails.
 export function ProductImage({ product, size = "thumb", className = "" }) {
@@ -34,6 +34,7 @@ export function Rating({ value, count }) {
   );
 }
 
+// `id` is the cart line key: the product id, or "productId__variantId" for an option
 export function QtyStepper({ id, qty, small }) {
   const { setQty, MAX_QTY } = useCart();
   return (
@@ -45,21 +46,37 @@ export function QtyStepper({ id, qty, small }) {
   );
 }
 
+// Products with options (size, colour…) open the product page to choose; others add straight to the cart.
 function useQuickAdd(product) {
   const { add, qtyOf } = useCart();
   const toast = useToast();
-  const qty = qtyOf(product.id);
+  const navigate = useNavigate();
+  const hasOptions = product.variants?.length > 0;
+  const qty = hasOptions ? 0 : qtyOf(product.id);
   const onAdd = (e) => {
     e.preventDefault();
+    if (hasOptions) return navigate(`/product/${product.id}`);
     add(product.id);
     toast(`Added ${product.name}`, { action: { to: "/cart", label: "View cart" } });
   };
-  return { qty, onAdd };
+  return { qty, onAdd, hasOptions };
+}
+
+function Price({ product, off }) {
+  const hasOptions = product.variants?.length > 1;
+  return (
+    <p className="prices">
+      {hasOptions && <span className="from">from</span>}
+      <strong>{money(fromPrice(product))}</strong>
+      {off > 0 && !hasOptions && <s>{money(product.oldPrice)}</s>}
+      {off > 0 && !hasOptions && <span className="pct">{off}% off</span>}
+    </p>
+  );
 }
 
 // Full card for grids. Whole card links to the product page; the cart control sits outside the link.
 function ProductCardBase({ product }) {
-  const { qty, onAdd } = useQuickAdd(product);
+  const { qty, onAdd, hasOptions } = useQuickAdd(product);
   const off = discount(product);
   return (
     <article className="pcard">
@@ -72,18 +89,15 @@ function ProductCardBase({ product }) {
           <span className="pcard-cat">{product.category}</span>
           <h3 title={product.name}>{product.name}</h3>
           <Rating value={product.rating} count={product.sold} />
-          <p className="prices">
-            <strong>{money(product.price)}</strong>
-            {off > 0 && <s>{money(product.oldPrice)}</s>}
-            {off > 0 && <span className="pct">{off}% off</span>}
-          </p>
+          <Price product={product} off={off} />
+          {hasOptions && <span className="opts">{product.variants.length} options</span>}
         </div>
       </Link>
       <div className="pcard-foot">
         {qty > 0 ? (
           <QtyStepper id={product.id} qty={qty} small />
         ) : (
-          <button className="btn btn-sm btn-quiet btn-block" onClick={onAdd}>Add to cart</button>
+          <button className="btn btn-sm btn-quiet btn-block" onClick={onAdd}>{hasOptions ? "Choose options" : "Add to cart"}</button>
         )}
       </div>
     </article>
@@ -93,7 +107,7 @@ export default memo(ProductCardBase);
 
 // Compact tile for rails.
 function DealCardBase({ product }) {
-  const { qty, onAdd } = useQuickAdd(product);
+  const { qty, onAdd, hasOptions } = useQuickAdd(product);
   const off = discount(product);
   return (
     <article className="deal">
@@ -102,16 +116,17 @@ function DealCardBase({ product }) {
         <h3 title={product.name}>{product.name}</h3>
         <span className="deal-off">
           {off > 0 && <><span className="grad-text">{off}% off</span> · </>}
-          {money(product.price)}
+          {product.variants?.length > 1 && "from "}
+          {money(fromPrice(product))}
         </span>
       </Link>
       <button
         className={`add-mini ${qty ? "done" : ""}`}
         onClick={onAdd}
-        aria-label={qty ? `${qty} in cart — add one more ${product.name}` : `Add ${product.name} to cart`}
-        title={qty ? `${qty} in cart` : "Add to cart"}
+        aria-label={hasOptions ? `Choose options for ${product.name}` : qty ? `${qty} in cart — add one more ${product.name}` : `Add ${product.name} to cart`}
+        title={hasOptions ? "Choose options" : qty ? `${qty} in cart` : "Add to cart"}
       >
-        {qty ? qty : "+"}
+        {hasOptions ? "›" : qty ? qty : "+"}
       </button>
     </article>
   );

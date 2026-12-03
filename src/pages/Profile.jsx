@@ -159,7 +159,7 @@ function Account() {
                   {o.items.map((i) => (
                     <Link key={i.id} to={`/product/${i.id}`} className="order-item">
                       <span className="order-emoji">{i.emoji || "📦"}</span>
-                      <span>{i.qty}× {i.name}</span>
+                      <span>{i.qty}× {i.name}{i.variantName ? ` · ${i.variantName}` : ""}</span>
                     </Link>
                   ))}
                 </div>

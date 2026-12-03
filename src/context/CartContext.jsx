@@ -9,9 +9,14 @@ const CartContext = createContext(null);
 export const useCart = () => useContext(CartContext);
 
 const GUEST_KEY = "shopin-cart";
+export const lineKey = (id, variantId) => (variantId ? `${id}__${variantId}` : id);
+const parseKey = (key) => {
+  const [id, variantId = null] = key.split("__");
+  return { id, variantId };
+};
 const MAX_QTY = 20;
 
-// Cart stores only { qty, later } per product id. Name, price and stock are always read
+// Cart stores only { qty, later } per line. A line key is "productId" or "productId__variantId". Name, price and stock are always read
 // live from the products list, so the cart can never show a stale price.
 //   signed out → localStorage      signed in → users/{uid}/cart/{productId}
 // Signing in merges the guest cart into the account.
@@ -62,10 +67,11 @@ export function CartProvider({ children }) {
   );
 
   const add = useCallback(
-    (id, qty = 1) => {
-      const cur = raw[id];
+    (id, qty = 1, variantId = null) => {
+      const key = lineKey(id, variantId);
+      const cur = raw[key];
       const nextQty = Math.min(MAX_QTY, (cur && !cur.later ? cur.qty : 0) + qty);
-      return write(id, { qty: nextQty, later: false });
+      return write(key, { qty: nextQty, later: false });
     },
     [raw, write]
   );
@@ -84,16 +90,33 @@ export function CartProvider({ children }) {
   );
 
   const value = useMemo(() => {
-    const lines = Object.entries(raw).map(([id, l]) => ({ id, ...l, product: byId.get(id) }));
+    const lines = Object.entries(raw).map(([key, l]) => {
+      const { id, variantId } = parseKey(key);
+      const product = byId.get(id);
+      const variants = product?.variants || [];
+      const variant = variantId ? variants.find((v) => v.id === variantId) : null;
+      // a line is sellable if the product exists and, when it has options, the chosen option still exists
+      const ok = product && (variants.length ? variant && variant.active !== false : !variantId);
+      return {
+        key, id, variantId, ...l,
+        product: ok ? product : null,
+        variant,
+        price: ok ? variant?.price ?? product.price : 0,
+        image: variant?.image || product?.image || "",
+      };
+    });
     // while products are loading, don't flag lines as unavailable
     const ready = !productsLoading;
     const active = lines.filter((l) => !l.later && l.product);
     const later = lines.filter((l) => l.later && l.product);
     const unavailable = ready ? lines.filter((l) => !l.product) : [];
     const count = active.reduce((s, l) => s + l.qty, 0);
-    const subtotal = active.reduce((s, l) => s + l.product.price * l.qty, 0);
-    const mrp = active.reduce((s, l) => s + Math.max(l.product.oldPrice || 0, l.product.price) * l.qty, 0);
-    const qtyOf = (id) => (raw[id] && !raw[id].later ? raw[id].qty : 0);
+    const subtotal = active.reduce((s, l) => s + l.price * l.qty, 0);
+    const mrp = active.reduce((s, l) => s + Math.max(l.variant ? 0 : l.product.oldPrice || 0, l.price) * l.qty, 0);
+    const qtyOf = (id, variantId = null) => {
+      const r = raw[lineKey(id, variantId)];
+      return r && !r.later ? r.qty : 0;
+    };
     return { lines: active, later, unavailable, count, subtotal, mrp, qtyOf, add, setQty, remove, saveForLater, clearIds, MAX_QTY };
   }, [raw, byId, productsLoading, add, setQty, remove, saveForLater, clearIds]);
 

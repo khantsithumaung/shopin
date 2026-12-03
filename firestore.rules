@@ -5,18 +5,80 @@ service cloud.firestore {
     // Make someone an admin by creating admins/{their uid} in the Firebase Console.
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
 
+    // ── Order checks (free plan: the browser writes orders, these rules verify them) ──
+    // Defaults must match STORE_DEFAULTS in src/lib/format.js
+    function storeSettings() {
+      return exists(/databases/$(database)/documents/settings/store)
+        ? get(/databases/$(database)/documents/settings/store).data
+        : {};
+    }
+
+    // One order line: real, visible product; price equals the product's (or chosen option's) current price.
+    function lineOk(line) {
+      let p = get(/databases/$(database)/documents/products/$(line.id)).data;
+      let optionPrices = p.get('variantPrices', {});
+      return line is map
+        && line.keys().hasOnly(['id', 'variantId', 'variantName', 'name', 'price', 'qty', 'image', 'emoji'])
+        && line.id is string
+        && line.qty is int && line.qty >= 1 && line.qty <= 20
+        && line.price is number
+        && p.active == true
+        && (
+          (line.variantId == null && optionPrices.size() == 0 && line.price == p.price)
+          || (line.variantId is string && line.variantId in optionPrices && line.price == optionPrices[line.variantId])
+        );
+    }
+    function lineAt(items, i) { return i >= items.size() || lineOk(items[i]); }
+    function totalAt(items, i) { return i < items.size() ? items[i].price * items[i].qty : 0; }
+
+    function addressOk(a) {
+      return a is map
+        && a.keys().hasOnly(['name', 'phone', 'line1', 'district', 'province', 'postcode'])
+        && a.name is string && a.name.size() > 0 && a.name.size() <= 200
+        && a.phone is string && a.phone.matches('0[2-9][0-9]{7,8}')
+        && a.line1 is string && a.line1.size() > 0 && a.line1.size() <= 200
+        && a.district is string && a.district.size() > 0 && a.district.size() <= 200
+        && a.province is string && a.province.size() > 0 && a.province.size() <= 200
+        && a.postcode is string && a.postcode.matches('[0-9]{5}');
+    }
+
+    function newOrderOk(o) {
+      let items = o.items;
+      let s = storeSettings();
+      let subtotal = totalAt(items, 0) + totalAt(items, 1) + totalAt(items, 2) + totalAt(items, 3) + totalAt(items, 4)
+                   + totalAt(items, 5) + totalAt(items, 6) + totalAt(items, 7) + totalAt(items, 8) + totalAt(items, 9);
+      let shipping = subtotal >= s.get('freeShippingOver', 499) ? 0 : s.get('shippingFee', 40);
+      return o.keys().hasOnly(['uid', 'email', 'items', 'subtotal', 'shipping', 'total', 'currency', 'payment',
+                               'address', 'note', 'status', 'statusHistory', 'createdAt'])
+        && o.uid == request.auth.uid
+        && o.status == 'pending'
+        && o.payment == 'cod'
+        && o.currency == 'THB'
+        && o.createdAt == request.time
+        && o.statusHistory is list && o.statusHistory.size() == 1 && o.statusHistory[0].status == 'pending'
+        && (!('note' in o) || (o.note is string && o.note.size() <= 300))
+        && items is list && items.size() >= 1 && items.size() <= 10
+        && lineAt(items, 0) && lineAt(items, 1) && lineAt(items, 2) && lineAt(items, 3) && lineAt(items, 4)
+        && lineAt(items, 5) && lineAt(items, 6) && lineAt(items, 7) && lineAt(items, 8) && lineAt(items, 9)
+        && o.subtotal == subtotal
+        && o.shipping == shipping
+        && o.total == subtotal + shipping
+        && addressOk(o.address);
+    }
+
+    // ── Collections ──
     // What shoppers see. Hidden products (active == false) are visible to admins only.
     match /products/{id} {
       allow read: if resource.data.active == true || isAdmin();
       allow write: if isAdmin();
     }
 
-    // Supplier details (Shopee links, cost price, markup). Never shown to shoppers.
+    // Your supplier links and costs. Never shown to shoppers.
     match /productSources/{id} {
       allow read, write: if isAdmin();
     }
 
-    // Shipping fee, free-shipping threshold, default markup.
+    // Delivery fee and free-delivery threshold.
     match /settings/{id} {
       allow read: if true;
       allow write: if isAdmin();
@@ -27,11 +89,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Orders are created only by the placeOrder function (server-side prices).
-    // Admins can move them through fulfilment; nobody can change items or totals.
+    // Shoppers create their own orders (checked above) and can read them.
+    // Only admins move orders through fulfilment; nobody can change items or totals afterwards.
     match /orders/{id} {
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create, delete: if false;
+      allow create: if signedIn() && newOrderOk(request.resource.data);
+      allow delete: if false;
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'statusHistory', 'supplierOrderNo', 'tracking', 'adminNote', 'updatedAt']);
